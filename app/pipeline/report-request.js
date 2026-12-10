@@ -2,7 +2,7 @@
 // Step 24). Driven entirely by the report's config: whichever filters the
 // config lists are the filters accepted here, so the screen and the backend
 // cannot drift apart. The server always runs this; the browser is not trusted.
-import { getReportFilters } from "../config/index.js";
+import { getReportFilters, getReportOptions } from "../config/index.js";
 import { STORE_TIME_ZONE } from "../config/store.js";
 import { DATE_RANGE_MODES } from "../config/schema.js";
 import { defaultFieldKeys, getSelectableFields, hasFieldSelection } from "../config/field-selection.js";
@@ -33,7 +33,7 @@ function parsePeriod({ from, to } = {}, timeZone) {
 // the one stretch of time that covers both, which is what the data export fetches.
 export function parseReportRequest(reportKey, input = {}, { allowedOptions = {}, timeZone = STORE_TIME_ZONE } = {}) {
   const errors = {};
-  const value = { reportKey, range: null, compareRange: null, window: null, filters: {}, fields: null, ignored: [] };
+  const value = { reportKey, range: null, compareRange: null, window: null, filters: {}, fields: null, options: {}, ignored: [] };
 
   for (const filter of getReportFilters(reportKey)) {
     if (filter.type === "dateRange") {
@@ -98,6 +98,13 @@ export function parseReportRequest(reportKey, input = {}, { allowedOptions = {},
     if (chosen.length) value.filters[filter.key] = chosen; // empty means "everything"
   }
 
+  // Yes/no options (only for reports that offer them). Only the report's own keys are
+  // read; anything not sent is off unless the config says otherwise.
+  for (const option of getReportOptions(reportKey)) {
+    const sent = input.options?.[option.key];
+    value.options[option.key] = sent === undefined || sent === null ? Boolean(option.default) : sent === true;
+  }
+
   // Field selection (only for reports that offer it). Omitting `fields` means
   // the defaults; sending an empty list is a mistake, not "everything".
   if (hasFieldSelection(reportKey)) {
@@ -126,7 +133,14 @@ export function parseReportRequest(reportKey, input = {}, { allowedOptions = {},
 // [{ key, label, values: [display text] }] for every filter that has chosen
 // values. `options` is the same { [filterKey]: [{ value, label }] } the screen
 // uses; a value without a known label is shown as it is.
-export function describeFilters(reportKey, filters = {}, options = {}) {
+export function describeFilters(reportKey, filters = {}, options = {}, chosenOptions = {}) {
+  const ticked = getReportOptions(reportKey)
+    .filter((option) => chosenOptions[option.key])
+    .map((option) => ({ key: option.key, label: option.summaryLabel ?? option.label, values: option.summaryValues ?? ["Yes"] }));
+  return [...describeSelectFilters(reportKey, filters, options), ...ticked];
+}
+
+function describeSelectFilters(reportKey, filters = {}, options = {}) {
   return getReportFilters(reportKey)
     .filter((filter) => filters[filter.key]?.length)
     .map((filter) => {

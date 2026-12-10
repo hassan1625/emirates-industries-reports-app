@@ -6,7 +6,7 @@
 // Generate), then the date range, compact searchable filters and the column
 // choice, with a Summary of the request beside them.
 import { useState } from "react";
-import { DATE_RANGE_MODES, getReport, getReportFilters, getSelectableFields, hasFieldSelection } from "../config";
+import { DATE_RANGE_MODES, getReport, getReportFilters, getReportOptions, getSelectableFields, hasFieldSelection } from "../config";
 import { priorYearRange } from "../pipeline/dates";
 import { DATE_PRESETS, matchPreset, presetRange } from "../pipeline/date-presets";
 import MultiFilter from "./MultiFilter";
@@ -33,6 +33,10 @@ export default function ReportRequestForm({ reportKey, options, defaults, errors
   const [to, setTo] = useState(defaults.dateRange.to);
   const [selected, setSelected] = useState({});
 
+  // Yes/no choices the report offers (Total Sales: leave out Poly Bag and Shipping).
+  const reportOptions = getReportOptions(reportKey);
+  const [chosenOptions, setChosenOptions] = useState(() => Object.fromEntries(reportOptions.map((option) => [option.key, Boolean(option.default)])));
+
   // Yearly-pair reports compare the dates with another period: by default the same
   // dates a year earlier (following the dates above), or one the person typed in.
   const yearly = dateFilter?.mode === DATE_RANGE_MODES.YEARLY_PAIR;
@@ -56,7 +60,7 @@ export default function ReportRequestForm({ reportKey, options, defaults, errors
     }
   };
 
-  const submit = () => onSubmit({ dateRange: { from, to }, ...(yearly ? { comparison: compare } : {}), filters: selected, ...(withFields ? { fields } : {}) });
+  const submit = () => onSubmit({ dateRange: { from, to }, ...(yearly ? { comparison: compare } : {}), filters: selected, ...(reportOptions.length ? { options: chosenOptions } : {}), ...(withFields ? { fields } : {}) });
   const clearFilters = () => setSelected({});
   const summarize = (filter) => ((selected[filter.key] ?? []).length ? `${selected[filter.key].length} selected` : (filter.allLabel ?? "All"));
 
@@ -130,6 +134,16 @@ export default function ReportRequestForm({ reportKey, options, defaults, errors
         </s-section>
       )}
 
+      {reportOptions.length > 0 && (
+        <s-section heading="Options">
+          <s-stack gap="small">
+            {reportOptions.map((option) => (
+              <Checkbox key={option.key} label={option.label} name={option.key} checked={chosenOptions[option.key]} details={option.details} onChecked={(on) => setChosenOptions((current) => ({ ...current, [option.key]: on }))} />
+            ))}
+          </s-stack>
+        </s-section>
+      )}
+
       {withFields && (
         <s-section heading="Columns">
           <s-stack gap="base">
@@ -172,6 +186,9 @@ export default function ReportRequestForm({ reportKey, options, defaults, errors
             {yearly && <SummaryRow label="Period 2" value={`${from} to ${to}`} />}
             {selectFilters.map((filter) => (
               <SummaryRow key={filter.key} label={filter.label} value={summarize(filter)} />
+            ))}
+            {reportOptions.map((option) => (
+              <SummaryRow key={option.key} label={option.summaryLabel ?? option.label} value={chosenOptions[option.key] ? "Yes" : "No"} />
             ))}
             {withFields && <SummaryRow label="Columns" value={`${chosenCount} of ${selectable.length}`} />}
             <SummaryRow label="File" value="Excel (.xlsx)" />

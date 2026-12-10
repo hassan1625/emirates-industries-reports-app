@@ -14,7 +14,7 @@ import { defaultFieldKeys, getReport, getReportFields, getReportFilters, hasFiel
 import { groupAgreementOrders, groupOrders, readJsonl } from "./bulk-file.js";
 import { buildComparisonGroups, comparisonSheets, periodLabels } from "./comparison-rows.js";
 import { buildSkuQuantities, skuQuantitySheet } from "./sku-quantity-rows.js";
-import { buildSalesMatrix, matrixSheet } from "./matrix-rows.js";
+import { buildSalesMatrix, matrixScope, matrixSheet } from "./matrix-rows.js";
 import { buildCreditRows, summarizeCredits } from "./credit-rows.js";
 import { difference, round2 } from "../calculations/index.js";
 import { loadProductIndex } from "./join.js";
@@ -30,7 +30,7 @@ import { removeWorkFiles, shouldKeepWorkFiles } from "./work-files.js";
 import { STAGES, exportSequence, FILE_COLUMN } from "./job-stages.js";
 import { buildStockRows, lowStockThreshold, stockColumns, summarizeStock } from "./stock-rows.js";
 
-export const GENERATED_REPORT_TYPES = Object.freeze(["generalSales", "refundCredit", "stockByLocation", "salesComparison", "skuQuantity", "totalSalesMatrix"]);
+export const GENERATED_REPORT_TYPES = Object.freeze(["generalSales", "refundCredit", "stockByLocation", "salesComparison", "skuQuantity", "totalSalesMatrix", "totalSalesSchools", "totalSalesWithoutSchools"]);
 
 const parseParams = (text) => {
   try {
@@ -65,6 +65,43 @@ function comparisonPeriods(params) {
     title: [{ label: "Period", value: shown.current }, { label: "Compared with", value: shown.previous }],
   };
 }
+// The collection x location matrix reports share one builder; the report's config says
+// which collections it keeps (all, or the schools), and the request's options can leave
+// out Poly Bag and Shipping.
+function matrixBuilder(reportKey) {
+  return async ({ job, params, range, mappings, keep }) => {
+    const report = getReport(reportKey);
+    const schools = report.scope?.schools ?? null;
+    const leaveOut = params.options?.leaveOutShippingAndPolyBag === true;
+    const productIndex = await loadProductIndex(job.productsFile);
+    const agreementsByOrder = await indexAgreements(groupAgreementOrders(readJsonl(job.eventsFile)));
+    const data = await buildSalesMatrix(groupOrders(readJsonl(job.ordersFile)), agreementsByOrder, { range: { startMs: Date.parse(range.start), endMs: Date.parse(range.end) + 999 }, productIndex, mappings, keep, scope: matrixScope({ leaveOut, schools }) });
+    const matrix = matrixSheet(reportKey, data);
+    const showsShipping = !leaveOut && !schools;
+    return {
+      sheets: [{ name: report.label, matrix }],
+      rows: [],
+      summary: [
+        { label: "Total sales (grand total)", value: matrix.grandTotal, ...MONEY },
+        { label: "Collections (rows)", value: matrix.rows.length, type: "number" },
+        { label: "Locations (columns)", value: matrix.columns.length, type: "number" },
+        ...(showsShipping ? [{ label: "Of which shipping", value: matrix.shipping, ...MONEY }] : []),
+      ],
+      notes: [
+        "Each cell is the Total Sales (net sales plus shipping and taxes) of one collection at one location: the General Sales Report's Total Sales, with every sale and return counted on the day it happened.",
+        schools === "only"
+          ? "Only collections with \"school\" in their name are listed (any capitals). Shipping, the Poly Bag collection, sales with no collection and every other collection are not in this report, so its total is part of the General Sales Report's Total Sales for the same dates. Orders with no location are listed as (No location)."
+          : schools === "without"
+            ? "Every collection without \"school\" in its name is listed, and sales that belong to no collection appear as (No collection). Shipping, the Poly Bag collection and the school collections are not in this report. Together with the Schools Name report, Shipping and Poly Bag it adds up to the General Sales Report's Total Sales for the same dates. Orders with no location are listed as (No location)."
+          : leaveOut
+            ? "The Poly Bag collection and the Shipping row are left out, with their amounts, so every total here is smaller than the General Sales Report's Total Sales for the same dates by those amounts. Items with no collection are listed as (No collection) and orders with no location as (No location)."
+            : "The rows and columns are the collections and locations that had a sale in the period; none is listed in advance. Shipping belongs to no collection and has its own row; items with no collection are listed as (No collection) and orders with no location as (No location).",
+        "Credit Shopify keeps on exchanges is not included; it is reported in the Refund Credit Report.",
+      ],
+    };
+  };
+}
+
 const STOCK_REPORTS = new Set(["stockByLocation"]); // reports with no date range
 
 // Each builder gets { job, params, columns, range, filters, mappings, staffByOrder, keep }
@@ -156,27 +193,11 @@ const BUILDERS = {
   },
 
   // Total Sales of one period as a collection x location matrix with totals.
-  async totalSalesMatrix({ job, range, mappings, keep }) {
-    const productIndex = await loadProductIndex(job.productsFile);
-    const agreementsByOrder = await indexAgreements(groupAgreementOrders(readJsonl(job.eventsFile)));
-    const data = await buildSalesMatrix(groupOrders(readJsonl(job.ordersFile)), agreementsByOrder, { range: { startMs: Date.parse(range.start), endMs: Date.parse(range.end) + 999 }, productIndex, mappings, keep });
-    const matrix = matrixSheet("totalSalesMatrix", data);
-    return {
-      sheets: [{ name: getReport("totalSalesMatrix").label, matrix }],
-      rows: [],
-      summary: [
-        { label: "Total sales (grand total)", value: matrix.grandTotal, ...MONEY },
-        { label: "Collections (rows)", value: matrix.rows.length, type: "number" },
-        { label: "Locations (columns)", value: matrix.columns.length, type: "number" },
-        { label: "Of which shipping", value: matrix.shipping, ...MONEY },
-      ],
-      notes: [
-        "Each cell is the Total Sales (net sales plus shipping and taxes) of one collection at one location: the General Sales Report's Total Sales, with every sale and return counted on the day it happened.",
-        "The rows and columns are the collections and locations that had a sale in the period; none is listed in advance. Shipping belongs to no collection and has its own row; items with no collection are listed as (No collection) and orders with no location as (No location).",
-        "Credit Shopify keeps on exchanges is not included; it is reported in the Refund Credit Report.",
-      ],
-    };
-  },
+  totalSalesMatrix: matrixBuilder("totalSalesMatrix"),
+  // The same matrix for the collections with "school" in their name only.
+  totalSalesSchools: matrixBuilder("totalSalesSchools"),
+  // And for the collections without it (sales with no collection included).
+  totalSalesWithoutSchools: matrixBuilder("totalSalesWithoutSchools"),
 
   // The quantity sold of every SKU in two periods.
   async skuQuantity({ job, params, mappings, filters, keep }) {

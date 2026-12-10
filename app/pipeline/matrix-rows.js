@@ -16,8 +16,30 @@ import { NO_COLLECTION, NO_LOCATION, SHIPPING_GROUP } from "./comparison-rows.js
 // Shopify spells a location with a double space in places; show it tidily.
 const tidy = (name) => String(name).replace(/\s+/g, " ").trim();
 
+// The "Poly Bag" collection, however it is spaced or capitalised.
+export const isPolyBag = (name) => String(name ?? "").replace(/\s+/g, "").toLowerCase() === "polybag";
+
+// "School" anywhere in a collection's name, in any capitals ("Charter Schools", "Al Ittihad school").
+export const isSchoolCollection = (name) => /school/i.test(String(name ?? ""));
+
+// Which rows of the matrix a report keeps. Returns a function of a row's group name and
+// whether it is shipping.
+//   leaveOut  drops the Shipping row and the Poly Bag collection, with their amounts
+//             (so every total is smaller): the option on the Total Sales screen.
+//   schools   "only" keeps the collections with "school" in their name; "without" keeps
+//             the others (sales with no collection among them). Both reports never show
+//             Shipping or Poly Bag, which belong to neither.
+export function matrixScope({ leaveOut = false, schools = null } = {}) {
+  return (collection, isShipping) => {
+    if ((leaveOut || schools) && (isShipping || isPolyBag(collection))) return false;
+    if (schools === "only") return isSchoolCollection(collection);
+    if (schools === "without") return !isSchoolCollection(collection);
+    return true;
+  };
+}
+
 // range: { startMs, endMs }. Returns { collections: Map(key -> name), locations: Map(key -> name), cells: Map("collectionKey\u0000locationKey" -> amount) }.
-export async function buildSalesMatrix(orders, agreementsByOrder, { range, productIndex, mappings, keep = () => true }) {
+export async function buildSalesMatrix(orders, agreementsByOrder, { range, productIndex, mappings, keep = () => true, scope = matrixScope() }) {
   const columns = ledgerColumns();
   const collections = new Map();
   const locations = new Map();
@@ -25,6 +47,7 @@ export async function buildSalesMatrix(orders, agreementsByOrder, { range, produ
   for await (const order of orders) {
     for (const { values, meta } of ledgerOrderRows(order, agreementsByOrder.get(order.id), { columns, productIndex, mappings, startMs: range.startMs, endMs: range.endMs, keep })) {
       const collection = meta.kind === "shipping" ? SHIPPING_GROUP : (meta.collectionName ?? NO_COLLECTION);
+      if (!scope(collection, meta.kind === "shipping")) continue;
       const locationKey = meta.locationId ?? "none";
       collections.set(collection, collection);
       if (!locations.has(locationKey)) locations.set(locationKey, values.posLocation ? tidy(values.posLocation) : NO_LOCATION);

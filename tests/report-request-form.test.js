@@ -220,3 +220,27 @@ test("a yearly-pair report shows two periods in one section, Period 1 defaulting
 test("a single-range report has no comparison section", () => {
   assert.doesNotMatch(render(), /Periods to compare/);
 });
+
+test("Total Sales has an unticked option to remove the Poly Bag and Shipping rows, which other reports do not have", () => {
+  const html = render({ reportKey: "totalSalesMatrix" });
+  assert.match(html, /<s-section heading="Options">/);
+  const box = checkboxTag(html, "Remove the Poly Bag and Shipping rows \\(and their totals\\)");
+  assert.ok(box, "the checkbox is shown");
+  assert.doesNotMatch(box, /checked/);
+  assert.match(html.slice(html.indexOf('<div slot="aside"')), /Left out<\/s-text><s-text type="strong">No/);
+  assert.doesNotMatch(render(), /heading="Options"/);
+});
+
+test("the Schools Name report shows its title and a date range, with no Poly Bag option", () => {
+  const html = render({ reportKey: "totalSalesSchools" });
+  assert.match(html, /heading="Total Sales Report by Schools Name"/);
+  assert.match(html, /heading="Date Range"/);
+  assert.doesNotMatch(html, /heading="Options"/);
+});
+
+test("the Without Schools Name report shows its title and a date range, with no Poly Bag option", () => {
+  const html = render({ reportKey: "totalSalesWithoutSchools" });
+  assert.match(html, /heading="Total Sales Report by Without Schools Name"/);
+  assert.match(html, /heading="Date Range"/);
+  assert.doesNotMatch(html, /heading="Options"/);
+});

@@ -29,7 +29,7 @@ export async function reportScreenLoader({ request, reportKey }) {
 // Reads the submitted request body back into { dateRange, filters, fields }.
 const readRequest = async (request) => {
   const body = await request.json();
-  return { dateRange: body.dateRange ?? {}, comparison: body.comparison, filters: body.filters ?? {}, fields: body.fields };
+  return { dateRange: body.dateRange ?? {}, comparison: body.comparison, filters: body.filters ?? {}, fields: body.fields, options: body.options };
 };
 
 // A period as the job stores it: its dates and the first and last instants of it.
@@ -41,7 +41,7 @@ export async function reportScreenAction({ request, reportKey }) {
   const result = parseReportRequest(reportKey, await readRequest(request), { allowedOptions: allowedValues(options) });
   if (!result.ok) return { errors: result.errors, jobId: null };
 
-  const { range, compareRange, window, filters, fields } = result.value;
+  const { range, compareRange, window, filters, fields, options: chosenOptions } = result.value;
 
   // Online Store and Mobile App orders are reported under the Head office location. Those
   // channel -> location rows are created here the first time a sales report runs (existing
@@ -65,8 +65,9 @@ export async function reportScreenAction({ request, reportKey }) {
       params: {
         reportKey,
         filters,
-        filterSummary: describeFilters(reportKey, filters, options),
+        filterSummary: describeFilters(reportKey, filters, options, chosenOptions),
         fields,
+        options: chosenOptions,
         ...(range ? { localRange: { from: range.from, to: range.to, timeZone: range.timeZone } } : {}),
         ...(compareRange ? { periods: { current: storedPeriod(range), previous: storedPeriod(compareRange) } } : {}),
       },

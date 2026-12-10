@@ -293,3 +293,27 @@ describe("Refund Credit Report request", () => {
     assert.match(parseReportRequest(credit, {}).errors.dateRange, /start and an end date/);
   });
 });
+
+describe("report options (Total Sales: leave out Poly Bag and Shipping)", () => {
+  const MATRIX = "totalSalesMatrix";
+  const dates = { dateRange: { from: "2026-09-01", to: "2026-09-30" } };
+
+  test("the option is off unless the request turns it on", () => {
+    assert.deepEqual(parseReportRequest(MATRIX, dates).value.options, { leaveOutShippingAndPolyBag: false });
+    assert.deepEqual(parseReportRequest(MATRIX, { ...dates, options: { leaveOutShippingAndPolyBag: true } }).value.options, { leaveOutShippingAndPolyBag: true });
+  });
+
+  test("only a real true turns it on, and unknown options are ignored", () => {
+    assert.equal(parseReportRequest(MATRIX, { ...dates, options: { leaveOutShippingAndPolyBag: "yes" } }).value.options.leaveOutShippingAndPolyBag, false);
+    assert.deepEqual(parseReportRequest(MATRIX, { ...dates, options: { somethingElse: true } }).value.options, { leaveOutShippingAndPolyBag: false });
+  });
+
+  test("a report without options has none", () => {
+    assert.deepEqual(parseReportRequest(REPORT, good).value.options, {});
+  });
+
+  test("a ticked option is listed in the request description, an unticked one is not", () => {
+    assert.deepEqual(describeFilters(MATRIX, {}, {}, { leaveOutShippingAndPolyBag: true }), [{ key: "leaveOutShippingAndPolyBag", label: "Left out", values: ["Poly Bag collection", "Shipping row"] }]);
+    assert.deepEqual(describeFilters(MATRIX, {}, {}, { leaveOutShippingAndPolyBag: false }), []);
+  });
+});

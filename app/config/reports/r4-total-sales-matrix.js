@@ -18,6 +18,18 @@ export const totalSalesMatrixReport = {
     totals: { rowTotals: true, columnTotals: true, grandTotal: true },
   },
 
+  // Yes/no choices on the request screen. Off means the report as it always was.
+  options: [
+    {
+      key: "leaveOutShippingAndPolyBag",
+      label: "Remove the Poly Bag and Shipping rows (and their totals)",
+      details: "Leaves both rows out, so the row, column and grand totals are smaller by their amounts.",
+      summaryLabel: "Left out",
+      summaryValues: ["Poly Bag collection", "Shipping row"],
+      default: false,
+    },
+  ],
+
   filters: [
     { key: "dateRange", ref: "dateRange", mode: DATE_RANGE_MODES.SINGLE, required: true },
   ],

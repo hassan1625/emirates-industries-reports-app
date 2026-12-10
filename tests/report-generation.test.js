@@ -339,7 +339,7 @@ describe("generateReport", () => {
     const db = fakeDb({ ...files, reportType: "debugPipeline" });
     assert.equal((await generateReport({ db, jobId: "job1" })).action, "not-supported");
     assert.equal(db.row.stage, STAGES.DATA_READY);
-    assert.deepEqual(GENERATED_REPORT_TYPES, ["generalSales", "refundCredit", "stockByLocation", "salesComparison", "skuQuantity", "totalSalesMatrix"]);
+    assert.deepEqual(GENERATED_REPORT_TYPES, ["generalSales", "refundCredit", "stockByLocation", "salesComparison", "skuQuantity", "totalSalesMatrix", "totalSalesSchools", "totalSalesWithoutSchools"]);
   });
 
   test("an unknown job id is an error", async () => {
@@ -729,6 +729,104 @@ describe("Total Sales Report by Date Range", () => {
       ["Shipping (no collection)", 0, 22, 22],
       ["Total", -52.5, 127, 74.5],
     ]);
+  });
+
+  test("leaving out Poly Bag and Shipping removes those rows and shrinks every total by their amounts", async () => {
+    const { rows, workbook } = await build({ options: { leaveOutShippingAndPolyBag: true } });
+    assert.deepEqual(rows, [
+      ["Collection Name", "Location Name", "Location Name", "Total"],
+      ["Collection Name", "Al Ain", "Head office", "Total"],
+      ["Boys", -52.5, 0, -52.5],
+      ["Girls", 0, 105, 105],
+      ["Total", -52.5, 105, 52.5], // 74.5 less the 22 of shipping
+    ]);
+    const lines = new Map();
+    workbook.getWorksheet("Summary").eachRow((r) => lines.set(r.getCell(1).value, r.getCell(2).value));
+    assert.equal(lines.get("Total sales (grand total)"), 52.5);
+    assert.equal(lines.has("Of which shipping"), false);
+  });
+
+  test("with the option off, or not sent at all, the report is unchanged", async () => {
+    const off = await build({ options: { leaveOutShippingAndPolyBag: false } });
+    const unsent = await build();
+    assert.deepEqual(off.rows, unsent.rows);
+    assert.equal(unsent.rows.length, 6);
+  });
+
+  // The same sales with the Boys collection renamed to a school and Girls to Poly Bag.
+  const withCollections = async (names) => {
+    const productsFile = join(dir, `products-${Object.values(names).join("-")}.jsonl`);
+    await writeFile(productsFile, jsonl(PRODUCTS.map((p) => (names[p.title] ? { ...p, title: names[p.title] } : p))));
+    return productsFile;
+  };
+  const buildReport = async (reportKey, productsFile, extra = {}) => {
+    const db = fakeDb({ ...files, productsFile, reportType: reportKey, params: JSON.stringify({ reportKey, range: RANGE, localRange: LOCAL, filters: {}, ...extra }) });
+    const outcome = await generateReport({ db, admin: {}, jobId: "job1" });
+    assert.equal(outcome.action, "ready", db.row.error);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(fromLocalUrl(db.row.resultFileUrl));
+    const rows = [];
+    workbook.worksheets[0].eachRow((row) => rows.push(Array.from(row.values.slice(1))));
+    const lines = new Map();
+    workbook.getWorksheet("Summary").eachRow((r) => lines.set(r.getCell(1).value, r.getCell(2).value));
+    return { rows, lines, workbook };
+  };
+
+  test("Total Sales Report by Schools Name lists only the collections with school in the name, never Shipping, Poly Bag or No collection", async () => {
+    const productsFile = await withCollections({ Boys: "Charter SCHOOLS", Girls: "Poly Bag" });
+    const { rows, lines, workbook } = await buildReport("totalSalesSchools", productsFile);
+    assert.deepEqual(rows, [
+      ["Collection Name", "Location Name", "Total"],
+      ["Collection Name", "Al Ain", "Total"],
+      ["Charter SCHOOLS", -52.5, -52.5],
+      ["Total", -52.5, -52.5],
+    ]);
+    assert.equal(lines.get("Total sales (grand total)"), -52.5);
+    assert.equal(lines.has("Of which shipping"), false);
+    assert.equal(workbook.worksheets[0].name, "Total Sales Report by Schools N"); // Excel cuts names at 31 characters
+  });
+
+  test("Total Sales Report by Without Schools Name lists every collection without school in the name, but never Shipping or Poly Bag", async () => {
+    const productsFile = await withCollections({ Boys: "Charter SCHOOLS", Girls: "Baby Shop" });
+    const { rows, lines } = await buildReport("totalSalesWithoutSchools", productsFile);
+    assert.deepEqual(rows, [
+      ["Collection Name", "Location Name", "Total"],
+      ["Collection Name", "Head office", "Total"],
+      ["Baby Shop", 105, 105],
+      ["Total", 105, 105],
+    ]);
+    assert.equal(lines.get("Total sales (grand total)"), 105);
+    assert.equal(lines.has("Of which shipping"), false);
+    const poly = await buildReport("totalSalesWithoutSchools", await withCollections({ Boys: "Charter SCHOOLS", Girls: "Poly Bag" }));
+    assert.deepEqual(poly.rows.map((r) => r[0]), ["Collection Name", "Collection Name", "Total"]); // only Poly Bag and Shipping were left
+  });
+
+  test("the Schools and Without Schools reports, with Shipping and Poly Bag, add up to Total Sales", async () => {
+    const productsFile = await withCollections({ Boys: "Charter SCHOOLS", Girls: "Poly Bag" });
+    const schools = await buildReport("totalSalesSchools", productsFile);
+    const without = await buildReport("totalSalesWithoutSchools", productsFile);
+    const whole = await buildReport("totalSalesMatrix", productsFile);
+    const polyBag = 105; // Girls was renamed Poly Bag
+    const shipping = 22;
+    assert.equal(Math.round((schools.lines.get("Total sales (grand total)") + without.lines.get("Total sales (grand total)") + polyBag + shipping) * 100) / 100, whole.lines.get("Total sales (grand total)"));
+  });
+
+  test("items with no collection are in the Without Schools report as (No collection)", async () => {
+    const noCollection = join(dir, "products-none.jsonl");
+    await writeFile(noCollection, jsonl(PRODUCTS.filter((p) => !p.__parentId)));
+    const { rows } = await buildReport("totalSalesWithoutSchools", noCollection);
+    assert.deepEqual(rows.slice(2).map((r) => r[0]), ["(No collection)", "Total"]);
+    const schools = await buildReport("totalSalesSchools", noCollection);
+    assert.deepEqual(schools.rows.slice(2).map((r) => r[0]), ["Total"]);
+  });
+
+  test("school matches the singular and the plural, in any capitals, anywhere in the name", async () => {
+    for (const title of ["Al Ittihad school", "Applied Technology School", "Pre-schools of Ajman"]) {
+      const { rows } = await buildReport("totalSalesSchools", await withCollections({ Boys: title }));
+      assert.equal(rows[2][0], title);
+    }
+    const { rows } = await buildReport("totalSalesSchools", await withCollections({ Boys: "Baby Shop", Girls: "Maid Uniforms" }));
+    assert.deepEqual(rows, [["Collection Name", "Total"], ["Collection Name", "Total"], ["Total", 0]]); // no school, nothing to show
   });
 
   test("the headings are merged: the location heading spans the locations, the others span both header rows", async () => {

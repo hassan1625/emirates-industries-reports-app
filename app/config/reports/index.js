@@ -6,6 +6,8 @@ import { generalSalesReport } from "./r1-general-sales.js";
 import { stockReport } from "./r2-stock-by-location.js";
 import { salesComparisonReport } from "./r3-sales-comparison.js";
 import { totalSalesMatrixReport } from "./r4-total-sales-matrix.js";
+import { totalSalesSchoolsReport } from "./r4-total-sales-schools.js";
+import { totalSalesWithoutSchoolsReport } from "./r4-total-sales-without-schools.js";
 import { skuQuantityReport } from "./r5-sku-quantity.js";
 import { refundCreditReport } from "./r6-refund-credit.js";
 
@@ -14,6 +16,8 @@ export const REPORTS = Object.freeze({
   [stockReport.key]: stockReport,
   [salesComparisonReport.key]: salesComparisonReport,
   [totalSalesMatrixReport.key]: totalSalesMatrixReport,
+  [totalSalesSchoolsReport.key]: totalSalesSchoolsReport,
+  [totalSalesWithoutSchoolsReport.key]: totalSalesWithoutSchoolsReport,
   [skuQuantityReport.key]: skuQuantityReport,
   [refundCreditReport.key]: refundCreditReport,
 });
@@ -42,4 +46,9 @@ export function getReportFields(key) {
 
 export function getReportFilters(key) {
   return getReport(key).filters.map(resolveItem);
+}
+
+// The yes/no choices a report offers on its request screen (none for most reports).
+export function getReportOptions(key) {
+  return getReport(key).options ?? [];
 }

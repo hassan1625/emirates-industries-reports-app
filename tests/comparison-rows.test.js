@@ -38,3 +38,35 @@ test("the percentage is relative to the earlier period, so a loss shows as negat
   assert.equal(sheets[0].rows[0].difference, -150);
   assert.equal(sheets[0].rows[0].differencePercent, -0.75);
 });
+
+// Total Sales: which rows the "leave out Poly Bag and Shipping" option drops.
+import { isPolyBag, isSchoolCollection, matrixScope } from "../app/pipeline/matrix-rows.js";
+
+test("the Poly Bag collection is recognised however it is spaced or capitalised", () => {
+  for (const name of ["Poly Bag", "poly bag", "POLY  BAG", " Polybag "]) assert.equal(isPolyBag(name), true, name);
+  for (const name of ["Poly Bags", "Bag", "Baby Shop", null, undefined]) assert.equal(isPolyBag(name), false, String(name));
+});
+
+test("matrixScope drops only Poly Bag and Shipping, and only when asked", () => {
+  const keep = matrixScope({ leaveOut: true });
+  assert.equal(keep("Poly Bag", false), false);
+  assert.equal(keep("Shipping (no collection)", true), false);
+  assert.equal(keep("Boys", false), true);
+  assert.equal(keep("(No collection)", false), true);
+  const all = matrixScope();
+  assert.equal(all("Poly Bag", false), true);
+  assert.equal(all("Shipping (no collection)", true), true);
+});
+
+test("the schools scope keeps only school collections, and the without-schools scope keeps the rest", () => {
+  const only = matrixScope({ schools: "only" });
+  for (const name of ["Charter Schools", "Al Ittihad school", "AlShorouq Private School"]) assert.equal(only(name, false), true, name);
+  for (const name of ["Baby Shop", "MOE", "Poly Bag", "(No collection)"]) assert.equal(only(name, false), false, name);
+  assert.equal(only("Shipping (no collection)", true), false);
+
+  const without = matrixScope({ schools: "without" });
+  for (const name of ["Baby Shop", "MOE", "Al Mandoos", "(No collection)"]) assert.equal(without(name, false), true, name);
+  for (const name of ["Charter Schools", "Al Ittihad school", "Poly Bag"]) assert.equal(without(name, false), false, name);
+  assert.equal(without("Shipping (no collection)", true), false);
+  assert.equal(isSchoolCollection(undefined), false);
+});
