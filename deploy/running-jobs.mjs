@@ -6,8 +6,9 @@
 import { PrismaClient } from "@prisma/client";
 import { isTerminalStage } from "../app/pipeline/job-stages.js";
 
-const db = new PrismaClient();
+let db;
 try {
+  db = new PrismaClient(); // throws when the client has not been generated yet (after a failed deploy)
   const jobs = await db.reportJob.findMany({ select: { id: true, reportType: true, stage: true } });
   const running = jobs.filter((job) => !isTerminalStage(job.stage));
   for (const job of running) console.log(`  ${job.reportType} ${job.id} (${job.stage})`);
@@ -17,5 +18,5 @@ try {
   console.log(`Could not check for reports in progress: ${String(error.message).split("\n").pop()}`);
   process.exitCode = 2;
 } finally {
-  await db.$disconnect();
+  await db?.$disconnect();
 }
