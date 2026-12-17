@@ -1,8 +1,14 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
+// binaryTargets: the production server (AlmaLinux 9) reports OpenSSL 3.5, which Prisma does not
+// recognise and sometimes treats as "1.0.x", and the guess differed between a shell and pm2
+// (every database page then failed with "could not locate the Query Engine"). Generating both
+// engines makes the app work whichever way the guess goes. "native" is the machine that runs
+// `prisma generate`.
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
 
 // Note that some adapters may set a maximum length for the String type by default, please ensure your strings are long
